@@ -8,21 +8,28 @@ local read, saved = pcall(readfile, file)
 if not read then saved = nil end
 
 local function verify(key)
-    if type(key) ~= "string" or #key ~= 32 or not key:match("^%d+$") then
-        return false, "Enter a 32-digit Vesper key."
+    local hasKey = type(key) == "string" and key ~= ""
+    if hasKey then
+        if #key ~= 32 or not key:match("^[%a%d]+$") then
+            return false, "Enter a 32-character Vesper key."
+        end
+        key = string.upper(key)
     end
     local found, device = pcall(gethwid)
-    if not found or type(device) ~= "string" or #device < 8 then
+    if hasKey and (not found or type(device) ~= "string" or #device < 8) then
         return nil, "Device ID unavailable. Open Vesper in Real."
     end
+    local reqHeaders = {}
+    if hasKey then reqHeaders.Authorization = "Bearer " .. key end
+    if found and type(device) == "string" and #device >= 8 then reqHeaders["X-Vesper-Device"] = device end
     local ok, response = pcall(request, {
         Url = portal .. "/api/build",
         Method = "POST",
-        Headers = { Authorization = "Bearer " .. key, ["X-Vesper-Device"] = device },
+        Headers = reqHeaders,
         Body = ""
     })
     if not ok or type(response) ~= "table" then return nil, "Connection failed. Please retry." end
-    if response.StatusCode == 401 then return false, "Invalid, expired or revoked key." end
+    if response.StatusCode == 401 then return false, hasKey and "Invalid, expired or revoked key." or "Enter your key or get a free one." end
     if response.StatusCode == 403 then return nil, "Device mismatch. Reset device in Discord." end
     if response.StatusCode == 429 then return nil, "Too many requests. Retry in one minute." end
     if response.StatusCode ~= 200 or type(response.Headers) ~= "table" then
@@ -38,7 +45,14 @@ local function verify(key)
     end
     local run = loadstring(response.Body)
     if not run then return nil, "Could not load this release. Please retry." end
+    local isFreeEvent = headers["x-vesper-free-access"] == "1"
+    local freeUntil = tonumber(headers["x-vesper-free-until"])
     return function()
+        local g = getgenv and getgenv()
+        if type(g) == "table" then
+            g.VesperFreeAccess = isFreeEvent or nil
+            g.VesperFreeUntil = freeUntil
+        end
         print("[Vesper] Release " .. version:sub(1, 12))
         return run(plan)
     end
@@ -72,6 +86,9 @@ if initial then
     local run, reason = prepare(initial)
     if run then return run() end
     message = reason
+else
+    local freeRun = verify(nil)
+    if freeRun then return freeRun() end
 end
 
 -- A small native prompt avoids downloading a UI dependency before verification.
@@ -115,7 +132,7 @@ local status = label(message,80,14,muted)
 local box = make("TextBox",panel,{
     Position=UDim2.fromOffset(22,121),Size=UDim2.new(1,-44,0,44),BackgroundColor3=rgb(20,35,54),
     Font=Enum.Font.Code,TextSize=14,TextColor3=white,Text="",ClearTextOnFocus=false,
-    PlaceholderText="Paste your 32-digit key",PlaceholderColor3=muted,TextTruncate=Enum.TextTruncate.AtEnd
+    PlaceholderText="Paste your 32-character key",PlaceholderColor3=muted,TextTruncate=Enum.TextTruncate.AtEnd
 })
 round(box,10)
 local function button(value,position,size,bg,fg)
