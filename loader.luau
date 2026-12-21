@@ -1,11 +1,17 @@
--- Vesper | The Forge
+-- VesperHub Permanent Loader
 local portal = "https://vesperhub.pages.dev"
 local env = getgenv()
+local reqFn = request or http_request or (http and http.request) or (syn and syn.request) or (fluxus and fluxus.request)
 local supplied = env.script_key or script_key
 env.script_key = nil
 local file = "Vesper/access-" .. tostring(game:GetService("Players").LocalPlayer.UserId) .. ".txt"
 local read, saved = pcall(readfile, file)
-if not read then saved = nil end
+if not read or type(saved) ~= "string" then
+    saved = nil
+else
+    saved = saved:match("^%s*(.-)%s*$")
+    if saved == "" then saved = nil end
+end
 
 local function verify(key)
     local hasKey = type(key) == "string" and key ~= ""
@@ -15,18 +21,21 @@ local function verify(key)
         end
         key = string.upper(key)
     end
+    if type(reqFn) ~= "function" then
+        return nil, "HTTP request unavailable in this executor."
+    end
     local found, device = pcall(gethwid)
     if hasKey and (not found or type(device) ~= "string" or #device < 8) then
         return nil, "Device ID unavailable. Open Vesper in Real."
     end
-    local reqHeaders = {}
+    local reqHeaders = { ["Content-Type"] = "application/json" }
     if hasKey then reqHeaders.Authorization = "Bearer " .. key end
     if found and type(device) == "string" and #device >= 8 then reqHeaders["X-Vesper-Device"] = device end
-    local ok, response = pcall(request, {
+    local ok, response = pcall(reqFn, {
         Url = portal .. "/api/build",
         Method = "POST",
         Headers = reqHeaders,
-        Body = ""
+        Body = "{}"
     })
     if not ok or type(response) ~= "table" then return nil, "Connection failed. Please retry." end
     if response.StatusCode == 401 then return false, hasKey and "Invalid, expired or revoked key." or "Enter your key or get a free one." end
@@ -85,6 +94,9 @@ local message = "Enter your key or get a free one."
 if initial then
     local run, reason = prepare(initial)
     if run then return run() end
+    -- If Free No-Key Access is ON, fall back to keyless launch even if a saved key was old/wiped
+    local freeRun = verify(nil)
+    if freeRun then return freeRun() end
     message = reason
 else
     local freeRun = verify(nil)
@@ -126,7 +138,7 @@ local function label(value,y,size,color)
         TextXAlignment=Enum.TextXAlignment.Left,Text=value,TextWrapped=true
     })
 end
-label("VESPER   /   THE FORGE",13,12,ice)
+label("VESPER HUB",13,12,ice)
 label("Unlock Vesper",45,24,white)
 local status = label(message,80,14,muted)
 local box = make("TextBox",panel,{
