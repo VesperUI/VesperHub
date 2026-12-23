@@ -127,44 +127,199 @@ end
 	return
 end
 
-local CHOP_TREE_PLACE_ID = 86473586185495
-local CHOP_TREE_UNIVERSE_ID = 10774649708
-
-local FORGE_PLACES = {
-	[76558904092080] = true, -- Stonewake's Cross (World 1)
-	[129009554587176] = true, -- Forgotten Kingdom (World 2)
-	[131884594917121] = true, -- Frostspire Expanse (World 3)
-	[74414241680540] = true, -- Crimson Sakura Isle (World 4)
-	[84980181568016] = true, -- Eclipse Temple / Tower / Abyss / Workshop
-}
-
-local function runLocal(path)
-	if type(isfile) == "function" and type(readfile) == "function" and isfile(path) then
-		local chunk, err = loadstring(readfile(path))
-		assert(chunk, err)
-		return chunk()
-	end
-	return nil, "File not found: " .. tostring(path)
-end
-
-if game.PlaceId == CHOP_TREE_PLACE_ID or game.GameId == CHOP_TREE_UNIVERSE_ID then
-	local ok, err = pcall(function()
-		local res, reason = runLocal("vesper-chop-tree.min.luau")
-		if reason then
-			res, reason = runLocal("vesper-chop-tree.luau")
-		end
-		if reason then error(reason) end
-	end)
-	if not ok then
-		warn("[VesperHub] Failed to load Chop a Tree & Grow an Egg: " .. tostring(err))
-	end
-elseif FORGE_PLACES[game.PlaceId] or game.GameId == 7671049560 then
-	local ok, err = pcall(function()
-		assert(loadstring(game:HttpGet("https://raw.githubusercontent.com/VesperUI/VesperHub/refs/heads/main/loader.luau", true)))()
-	end)
-	if not ok then
-		warn("[VesperHub] Failed to load The Forge: " .. tostring(err))
-	end
+-- VesperHub Permanent Loader
+local portal = "https://vesperhub.pages.dev"
+local env = getgenv()
+local reqFn = request or http_request or (http and http.request) or (syn and syn.request) or (fluxus and fluxus.request)
+local supplied = env.script_key or script_key
+env.script_key = nil
+local file = "Vesper/access-" .. tostring(game:GetService("Players").LocalPlayer.UserId) .. ".txt"
+local read, saved = pcall(readfile, file)
+if not read or type(saved) ~= "string" then
+    saved = nil
 else
-	warn("[VesperHub] Unsupported PlaceId: " .. tostring(game.PlaceId))
+    saved = saved:match("^%s*(.-)%s*$")
+    if saved == "" then saved = nil end
 end
+
+local function verify(key)
+    local hasKey = type(key) == "string" and key ~= ""
+    if hasKey then
+        if #key ~= 32 or not key:match("^[%a%d]+$") then
+            return false, "Enter a 32-character Vesper key."
+        end
+        key = string.upper(key)
+    end
+    if type(reqFn) ~= "function" then
+        return nil, "HTTP request unavailable in this executor."
+    end
+    local found, device = pcall(gethwid)
+    if hasKey and (not found or type(device) ~= "string" or #device < 8) then
+        return nil, "Device ID unavailable. Open Vesper in Real."
+    end
+    local reqHeaders = { ["Content-Type"] = "application/json" }
+    if hasKey then reqHeaders.Authorization = "Bearer " .. key end
+    if found and type(device) == "string" and #device >= 8 then reqHeaders["X-Vesper-Device"] = device end
+    local ok, response = pcall(reqFn, {
+        Url = portal .. "/api/build",
+        Method = "POST",
+        Headers = reqHeaders,
+        Body = "{}"
+    })
+    if not ok or type(response) ~= "table" then return nil, "Connection failed. Please retry." end
+    if response.StatusCode == 401 then return false, hasKey and "Invalid, expired or revoked key." or "Enter your key or get a free one." end
+    if response.StatusCode == 403 then return nil, "Device mismatch. Reset device in Discord." end
+    if response.StatusCode == 429 then return nil, "Too many requests. Retry in one minute." end
+    if response.StatusCode ~= 200 or type(response.Headers) ~= "table" then
+        return nil, "Release unavailable. Please retry."
+    end
+    local headers = {}
+    for name, value in pairs(response.Headers) do headers[string.lower(name)] = value end
+    local plan, version = headers["x-vesper-plan"], headers["x-vesper-release"]
+    if (plan ~= "free" and plan ~= "premium") or type(version) ~= "string"
+        or #version ~= 64 or not version:match("^%x+$")
+        or type(response.Body) ~= "string" or response.Body == "" then
+        return nil, "Invalid release response. Please retry."
+    end
+    local run = loadstring(response.Body)
+    if not run then return nil, "Could not load this release. Please retry." end
+    local isFreeEvent = headers["x-vesper-free-access"] == "1"
+    local freeUntil = tonumber(headers["x-vesper-free-until"])
+    return function()
+        local g = getgenv and getgenv()
+        if type(g) == "table" then
+            g.VesperFreeAccess = isFreeEvent or nil
+            g.VesperFreeUntil = freeUntil
+        end
+        print("[Vesper] Release " .. version:sub(1, 12))
+        return run(plan)
+    end
+end
+
+local function prepare(key)
+    local valid, reason = verify(key)
+    if not valid then
+        if valid == false and saved and key == saved then
+            if not pcall(delfile, file) then pcall(writefile, file, "") end
+            saved = nil
+        end
+        return nil, reason
+    end
+    if key ~= saved then
+        if pcall(writefile, file, key) then
+            saved = key
+        else
+            warn("[Vesper] Key verified but could not be saved.")
+        end
+    end
+    return valid
+end
+
+local previous = env.VesperAccessPrompt
+if previous then previous:Destroy() end
+env.VesperAccessPrompt = nil
+local initial = supplied or saved
+local message = "Enter your key or get a free one."
+if initial then
+    local run, reason = prepare(initial)
+    if run then return run() end
+    -- If Free No-Key Access is ON, fall back to keyless launch even if a saved key was old/wiped
+    local freeRun = verify(nil)
+    if freeRun then return freeRun() end
+    message = reason
+else
+    local freeRun = verify(nil)
+    if freeRun then return freeRun() end
+end
+
+-- A small native prompt avoids downloading a UI dependency before verification.
+local tween = game:GetService("TweenService")
+local function make(class, parent, properties)
+    local obj = Instance.new(class)
+    for k, v in pairs(properties) do obj[k] = v end
+    obj.Parent = parent
+    return obj
+end
+local function round(obj, radius)
+    make("UICorner",obj,{CornerRadius=UDim.new(0,radius)})
+end
+local function animate(obj, props)
+    tween:Create(obj,TweenInfo.new(0.23,Enum.EasingStyle.Quart,Enum.EasingDirection.Out),props):Play()
+end
+local rgb = Color3.fromRGB
+local white, ice, muted = rgb(238,246,255), rgb(110,219,255), rgb(167,191,214)
+local gui = make("ScreenGui", (gethui and gethui()) or game:GetService("Players").LocalPlayer:WaitForChild("PlayerGui"), {
+    Name="VesperAccess",ResetOnSpawn=false,DisplayOrder=100
+})
+env.VesperAccessPrompt = gui
+local panel = make("Frame",gui,{
+    Size=UDim2.new(0.92,0,0,308), AnchorPoint=Vector2.new(0.5,0.5),
+    Position=UDim2.fromScale(0.5,0.54),BackgroundColor3=rgb(10,19,35),BorderSizePixel=0
+})
+round(panel,18)
+make("UISizeConstraint",panel,{MaxSize=Vector2.new(420,308)})
+make("UIStroke",panel,{Color=rgb(54,91,126),Thickness=1})
+animate(panel,{Position=UDim2.fromScale(0.5,0.5)})
+local function label(value,y,size,color)
+    return make("TextLabel",panel,{
+        Position=UDim2.fromOffset(22,y),Size=UDim2.new(1,-44,0,32),BackgroundTransparency=1,
+        Font=Enum.Font.GothamMedium, TextSize=size,TextColor3=color,
+        TextXAlignment=Enum.TextXAlignment.Left,Text=value,TextWrapped=true
+    })
+end
+label("VESPER HUB",13,12,ice)
+label("Unlock Vesper",45,24,white)
+local status = label(message,80,14,muted)
+local box = make("TextBox",panel,{
+    Position=UDim2.fromOffset(22,121),Size=UDim2.new(1,-44,0,44),BackgroundColor3=rgb(20,35,54),
+    Font=Enum.Font.Code,TextSize=14,TextColor3=white,Text="",ClearTextOnFocus=false,
+    PlaceholderText="Paste your 32-character key",PlaceholderColor3=muted,TextTruncate=Enum.TextTruncate.AtEnd
+})
+round(box,10)
+local function button(value,position,size,bg,fg)
+    local obj = make("TextButton",panel,{
+        Position=position,Size=size,BackgroundColor3=bg,TextColor3=fg,Text=value,
+        Font=Enum.Font.GothamBold,TextSize=14,AutoButtonColor=false
+    })
+    round(obj,10)
+    obj.MouseEnter:Connect(function() animate(obj,{BackgroundColor3=bg:Lerp(white,0.14)}) end)
+    obj.MouseLeave:Connect(function() animate(obj,{BackgroundColor3=bg}) end)
+    return obj
+end
+local close = button("×",UDim2.new(1,-48,0,14),UDim2.fromOffset(32,32),rgb(22,36,55),white)
+local get = button("Get key",UDim2.fromOffset(22,181),UDim2.new(0.4,-25,0,44),rgb(25,47,72),white)
+local submit = button("Verify key",UDim2.new(0.4,5,0,181),UDim2.new(0.6,-27,0,44),ice,rgb(5,26,44))
+local discord = button("Join Discord  ↗",UDim2.fromOffset(22,233),UDim2.new(1,-44,0,34),rgb(44,50,96),white)
+discord.Activated:Connect(function()
+    local invite = "https://discord.gg/spWjxs3cZ7"
+    status.Text = pcall(setclipboard,invite) and "Discord invite copied." or invite
+end)
+label("One device per key. Reset through Discord.",269,12,muted)
+local busy = false
+local function dismiss()
+    if env.VesperAccessPrompt == gui then env.VesperAccessPrompt = nil end
+    gui:Destroy()
+end
+close.Activated:Connect(dismiss)
+get.Activated:Connect(function()
+    status.Text = pcall(setclipboard,portal.."/") and "Link copied. Open it in your browser." or portal
+end)
+local function unlock()
+    if busy then return end
+    busy = true
+    local key = box.Text:match("^%s*(.-)%s*$")
+    if key == "" then key = initial or saved end
+    status.Text = "Verifying…"
+    submit.Text = "Please wait"
+    local run, reason = prepare(key)
+    if env.VesperAccessPrompt ~= gui then return end
+    if run then
+        dismiss()
+        return run()
+    end
+    status.Text = reason
+    submit.Text = "Try again"
+    busy = false
+end
+submit.Activated:Connect(unlock)
+box.FocusLost:Connect(function(enter) if enter then unlock() end end)
