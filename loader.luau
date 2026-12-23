@@ -1,11 +1,22 @@
 -- VesperHub Universal Multi-Game Loader
 -- Auto-detects the active Roblox game by PlaceId / GameId.
 
-if game.GameId == 10066492989 or game.PlaceId == 135338626509366 or game.PlaceId == 128481325622882 then
+local eleonsPreview = game.GameId == 10066492989 or game.PlaceId == 135338626509366 or game.PlaceId == 128481325622882
+print("[Eleons UI] Preview build 2 loaded. Eleons selected=" .. tostring(eleonsPreview))
+if eleonsPreview then
+	local stage = "starting offline preview"
+	local function trace(message)
+		stage = message
+		print("[Eleons UI] " .. message)
+	end
 	local function preview()
+		trace("Loading VesperUI")
 		local url = "https://raw.githubusercontent.com/VesperUI/VesperUIV2/1e0cc7e0/dist/Vesper.luau"
-		local chunk, reason = loadstring(game:HttpGet(url))
+		local source = game:HttpGet(url)
+		trace("Compiling VesperUI (" .. #source .. " bytes)")
+		local chunk, reason = loadstring(source)
 		assert(chunk, reason)
+		trace("Initializing VesperUI")
 		local ui = chunk()
 		assert(type(ui) == "table" and type(ui.CreateWindow) == "function", "Invalid VesperUI module")
 		local function loadPreview()
@@ -51,11 +62,17 @@ local function simulate(name, settings)
 	return finish("Turn limit reached")
 end
 
-return function(VesperUI)
+return function(VesperUI, trace)
+	trace = trace or function(message) print("[Eleons UI] " .. message) end
+	trace("Creating preview window")
 	local window = VesperUI:CreateWindow({
 		Name = "VesperHub", Subtitle = "Eleons • Offline preview",
 		Theme = "Eclipse", Size = Vector2.new(860, 620), Resizable = true,
+		DisplayOrder = 100,
+		Minimize = { Enabled = true, Keybind = Enum.KeyCode.RightControl },
 	})
+	assert(window and window.Gui and window.Root, "Missing preview ScreenGui or window root")
+	trace("Building Eleons tab")
 	local tab = window:Tab({ Name = "Eleons", Icon = "target" })
 	local battle = tab:Section({ Name = "Auto Battle", Side = "Left" })
 	local catch = tab:Section({ Name = "Auto Catch", Side = "Left" })
@@ -113,17 +130,37 @@ return function(VesperUI)
 	})
 	preview:Label({ Text = "Fixed sample outcomes. Meadow escapes once." })
 	preview:Label({ Text = "Shinies pause when Auto Catch is off." })
+	trace("Showing Eleons tab")
 	refresh()
 	tab:Select()
+	window.Gui.Enabled = true
+	window:Show()
+	task.delay(0.5, function()
+		local gui, root = window.Gui, window.Root
+		if window.Destroyed or not gui or not gui.Parent or not root or not root.Parent then
+			warn("[Eleons UI] Preview was removed before the layout check")
+			return
+		end
+		local size = root.AbsoluteSize
+		local status = ("parent=%s enabled=%s visible=%s tab=%s size=%dx%d position=%s transparency=%.2f"):format(
+			gui.Parent.ClassName, tostring(gui.Enabled), tostring(root.Visible), tostring(tab.Scroll.Visible),
+			size.X, size.Y, tostring(root.AbsolutePosition), root.GroupTransparency
+		)
+		if not gui.Enabled or not root.Visible or not tab.Scroll.Visible or size.X < 1 or size.Y < 1 or root.GroupTransparency >= 1 then
+			warn("[Eleons UI] Hidden or empty preview - " .. status)
+		else
+			trace("Layout check - " .. status)
+		end
+	end)
 	return window
 end
 
 		end
-		return loadPreview()(ui)
+		return loadPreview()(ui, trace)
 	end
 	local ok, window = pcall(preview)
 	if ok then return window end
-	warn("[VesperHub] Eleons preview failed to open. " .. tostring(window))
+	warn("[Eleons UI] Failed at " .. stage .. " - " .. tostring(window))
 	return
 end
 
