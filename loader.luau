@@ -16,10 +16,11 @@ end
 local function verify(key)
     local hasKey = type(key) == "string" and key ~= ""
     if hasKey then
-        if #key ~= 32 or not key:match("^[%a%d]+$") then
-            return false, "Enter a 32-character Vesper key."
+        if #key == 32 and key:match("^[%a%d]+$") then
+            key = string.upper(key)
+        elseif #key ~= 37 or not key:match("^VSPR_[%a%d]+$") then
+            return false, "Paste your Vesper key exactly as shown."
         end
-        key = string.upper(key)
     end
     if type(reqFn) ~= "function" then
         return nil, "HTTP request unavailable in this executor."
@@ -77,6 +78,9 @@ local function prepare(key)
         return nil, reason
     end
     if key ~= saved then
+        if type(makefolder) == "function" and (type(isfolder) ~= "function" or not isfolder("Vesper")) then
+            pcall(makefolder, "Vesper")
+        end
         if pcall(writefile, file, key) then
             saved = key
         else
@@ -144,7 +148,7 @@ local status = label(message,80,14,muted)
 local box = make("TextBox",panel,{
     Position=UDim2.fromOffset(22,121),Size=UDim2.new(1,-44,0,44),BackgroundColor3=rgb(20,35,54),
     Font=Enum.Font.Code,TextSize=14,TextColor3=white,Text="",ClearTextOnFocus=false,
-    PlaceholderText="Paste your 32-character key",PlaceholderColor3=muted,TextTruncate=Enum.TextTruncate.AtEnd
+    PlaceholderText="Paste your Vesper key",PlaceholderColor3=muted,TextTruncate=Enum.TextTruncate.AtEnd
 })
 round(box,10)
 local function button(value,position,size,bg,fg)
