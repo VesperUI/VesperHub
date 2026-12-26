@@ -1,10 +1,10 @@
--- VesperHub Permanent Loader
-local portal = "https://vesperhub.pages.dev"
+-- VeltaraHub Permanent Loader
+local portal = "https://veltarahub.pages.dev"
 local env = getgenv()
 local reqFn = request or http_request or (http and http.request) or (syn and syn.request) or (fluxus and fluxus.request)
 local supplied = env.script_key or script_key
 env.script_key = nil
-local file = "Vesper/access-" .. tostring(game:GetService("Players").LocalPlayer.UserId) .. ".txt"
+local file = "Veltara/access-" .. tostring(game:GetService("Players").LocalPlayer.UserId) .. ".txt"
 local read, saved = pcall(readfile, file)
 if not read or type(saved) ~= "string" then
     saved = nil
@@ -33,7 +33,7 @@ local function verify(key)
         if #key == 32 and key:match("^[%a%d]+$") then
             key = string.upper(key)
         elseif #key ~= 37 or not key:match("^VSPR_[%a%d]+$") then
-            return false, "Paste your Vesper key exactly as shown."
+            return false, "Paste your Veltara key exactly as shown."
         end
     end
     if type(reqFn) ~= "function" then
@@ -45,7 +45,7 @@ local function verify(key)
     end
     local reqHeaders = { ["Content-Type"] = "application/json" }
     if hasKey then reqHeaders.Authorization = "Bearer " .. key end
-    if device then reqHeaders["X-Vesper-Device"] = device end
+    if device then reqHeaders["X-Veltara-Device"] = device end
     local ok, response = pcall(reqFn, {
         Url = portal .. "/api/build",
         Method = "POST",
@@ -58,14 +58,14 @@ local function verify(key)
     if response.StatusCode == 403 then return nil, "Device mismatch. Reset device in Discord." end
     if response.StatusCode == 429 then return nil, "Too many requests. Retry in one minute." end
     if response.StatusCode == 503 and type(response.Body) == "string" and response.Body:find("maintenance", 1, true) then
-        return nil, "Vesper is under maintenance. Try again later."
+        return nil, "Veltara is under maintenance. Try again later."
     end
     if response.StatusCode ~= 200 or type(response.Headers) ~= "table" then
         return nil, "Release unavailable. Please retry."
     end
     local headers = {}
     for name, value in pairs(response.Headers) do headers[string.lower(name)] = value end
-    local plan, version = headers["x-vesper-plan"], headers["x-vesper-release"]
+    local plan, version = headers["x-veltara-plan"], headers["x-veltara-release"]
     if (plan ~= "free" and plan ~= "premium") or type(version) ~= "string"
         or #version ~= 64 or not version:match("^%x+$")
         or type(response.Body) ~= "string" or response.Body == "" then
@@ -73,15 +73,15 @@ local function verify(key)
     end
     local run = loadstring(response.Body)
     if not run then return nil, "Could not load this release. Please retry." end
-    local isFreeEvent = headers["x-vesper-free-access"] == "1"
-    local freeUntil = tonumber(headers["x-vesper-free-until"])
+    local isFreeEvent = headers["x-veltara-free-access"] == "1"
+    local freeUntil = tonumber(headers["x-veltara-free-until"])
     return function()
         local g = getgenv and getgenv()
         if type(g) == "table" then
-            g.VesperFreeAccess = isFreeEvent or nil
-            g.VesperFreeUntil = freeUntil
+            g.VeltaraFreeAccess = isFreeEvent or nil
+            g.VeltaraFreeUntil = freeUntil
         end
-        print("[Vesper] Release " .. version:sub(1, 12))
+        print("[Veltara] Release " .. version:sub(1, 12))
         return run(plan)
     end
 end
@@ -96,21 +96,21 @@ local function prepare(key)
         return nil, reason
     end
     if type(key) == "string" and key ~= "" and key ~= saved then
-        if type(makefolder) == "function" and (type(isfolder) ~= "function" or not isfolder("Vesper")) then
-            pcall(makefolder, "Vesper")
+        if type(makefolder) == "function" and (type(isfolder) ~= "function" or not isfolder("Veltara")) then
+            pcall(makefolder, "Veltara")
         end
         if pcall(writefile, file, key) then
             saved = key
         else
-            warn("[Vesper] Key verified but could not be saved.")
+            warn("[Veltara] Key verified but could not be saved.")
         end
     end
     return valid
 end
 
-local previous = env.VesperAccessPrompt
+local previous = env.VeltaraAccessPrompt
 if previous then previous:Destroy() end
-env.VesperAccessPrompt = nil
+env.VeltaraAccessPrompt = nil
 local initial = supplied or saved
 local message = "Enter your key or get a free one."
 if initial then
@@ -142,9 +142,9 @@ end
 local rgb = Color3.fromRGB
 local white, ice, muted = rgb(238,246,255), rgb(110,219,255), rgb(167,191,214)
 local gui = make("ScreenGui", (gethui and gethui()) or game:GetService("Players").LocalPlayer:WaitForChild("PlayerGui"), {
-    Name="VesperAccess",ResetOnSpawn=false,DisplayOrder=100
+    Name="VeltaraAccess",ResetOnSpawn=false,DisplayOrder=100
 })
-env.VesperAccessPrompt = gui
+env.VeltaraAccessPrompt = gui
 local panel = make("Frame",gui,{
     Size=UDim2.new(0.92,0,0,308), AnchorPoint=Vector2.new(0.5,0.5),
     Position=UDim2.fromScale(0.5,0.54),BackgroundColor3=rgb(10,19,35),BorderSizePixel=0
@@ -160,13 +160,13 @@ local function label(value,y,size,color)
         TextXAlignment=Enum.TextXAlignment.Left,Text=value,TextWrapped=true
     })
 end
-label("VESPER HUB",13,12,ice)
-label("Unlock Vesper",45,24,white)
+label("VELTARA HUB",13,12,ice)
+label("Unlock Veltara",45,24,white)
 local status = label(message,80,14,muted)
 local box = make("TextBox",panel,{
     Position=UDim2.fromOffset(22,121),Size=UDim2.new(1,-44,0,44),BackgroundColor3=rgb(20,35,54),
     Font=Enum.Font.Code,TextSize=14,TextColor3=white,Text="",ClearTextOnFocus=false,
-    PlaceholderText="Paste your Vesper key",PlaceholderColor3=muted,TextTruncate=Enum.TextTruncate.AtEnd
+    PlaceholderText="Paste your Veltara key",PlaceholderColor3=muted,TextTruncate=Enum.TextTruncate.AtEnd
 })
 round(box,10)
 local function button(value,position,size,bg,fg)
@@ -190,7 +190,7 @@ end)
 label("One device per key. Reset through Discord.",269,12,muted)
 local busy = false
 local function dismiss()
-    if env.VesperAccessPrompt == gui then env.VesperAccessPrompt = nil end
+    if env.VeltaraAccessPrompt == gui then env.VeltaraAccessPrompt = nil end
     gui:Destroy()
 end
 close.Activated:Connect(dismiss)
@@ -205,7 +205,7 @@ local function unlock()
     status.Text = "Verifying…"
     submit.Text = "Please wait"
     local run, reason = prepare(key)
-    if env.VesperAccessPrompt ~= gui then return end
+    if env.VeltaraAccessPrompt ~= gui then return end
     if run then
         dismiss()
         return run()
