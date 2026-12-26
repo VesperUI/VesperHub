@@ -60,21 +60,31 @@ local function verify(key)
     if response.StatusCode == 503 and type(response.Body) == "string" and response.Body:find("maintenance", 1, true) then
         return nil, "Veltara is under maintenance. Try again later."
     end
-    if response.StatusCode ~= 200 or type(response.Headers) ~= "table" then
-        return nil, "Release unavailable. Please retry."
+    if response.StatusCode ~= 200 then
+        return nil, "Release unavailable (HTTP " .. tostring(response.StatusCode) .. "). Please retry."
+    end
+    if type(response.Body) ~= "string" or response.Body == "" then
+        return nil, "Empty release response. Please retry."
     end
     local headers = {}
-    for name, value in pairs(response.Headers) do headers[string.lower(name)] = value end
-    local plan, version = headers["x-veltara-plan"], headers["x-veltara-release"]
-    if (plan ~= "free" and plan ~= "premium") or type(version) ~= "string"
-        or #version ~= 64 or not version:match("^%x+$")
-        or type(response.Body) ~= "string" or response.Body == "" then
-        return nil, "Invalid release response. Please retry."
+    if type(response.Headers) == "table" then
+        for name, value in pairs(response.Headers) do headers[string.lower(name)] = value end
+    end
+    local plan = headers["x-veltara-plan"] or headers["x-vesper-plan"]
+    local version = headers["x-veltara-release"] or headers["x-vesper-release"]
+    if type(response.Headers) == "table" and next(headers) ~= nil then
+        if (plan ~= "free" and plan ~= "premium") or type(version) ~= "string"
+            or #version ~= 64 or not version:match("^%x+$") then
+            return nil, "Invalid release response. Please retry."
+        end
+    else
+        plan = plan or "free"
+        version = version or "unknown"
     end
     local run = loadstring(response.Body)
     if not run then return nil, "Could not load this release. Please retry." end
-    local isFreeEvent = headers["x-veltara-free-access"] == "1"
-    local freeUntil = tonumber(headers["x-veltara-free-until"])
+    local isFreeEvent = (headers["x-veltara-free-access"] or headers["x-vesper-free-access"]) == "1"
+    local freeUntil = tonumber(headers["x-veltara-free-until"] or headers["x-vesper-free-until"])
     return function()
         local g = getgenv and getgenv()
         if type(g) == "table" then
