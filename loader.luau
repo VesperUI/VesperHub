@@ -13,6 +13,20 @@ else
     if saved == "" then saved = nil end
 end
 
+local function getDeviceId()
+    local fn = gethwid or get_hwid
+    if type(fn) == "function" then
+        local ok, id = pcall(fn)
+        if ok and type(id) == "string" and #id >= 8 then return id end
+    end
+    local ok, id = pcall(function()
+        local svc = game:GetService("RbxAnalyticsService")
+        return svc and type(svc.GetClientId) == "function" and svc:GetClientId() or nil
+    end)
+    if ok and type(id) == "string" and #id >= 8 then return id end
+    return nil
+end
+
 local function verify(key)
     local hasKey = type(key) == "string" and key ~= ""
     if hasKey then
@@ -25,13 +39,13 @@ local function verify(key)
     if type(reqFn) ~= "function" then
         return nil, "HTTP request unavailable in this executor."
     end
-    local found, device = pcall(gethwid)
-    if hasKey and (not found or type(device) ~= "string" or #device < 8) then
-        return nil, "Device ID unavailable. Open Vesper in Real."
+    local device = getDeviceId()
+    if hasKey and not device then
+        return nil, "Device ID unavailable in this executor."
     end
     local reqHeaders = { ["Content-Type"] = "application/json" }
     if hasKey then reqHeaders.Authorization = "Bearer " .. key end
-    if found and type(device) == "string" and #device >= 8 then reqHeaders["X-Vesper-Device"] = device end
+    if device then reqHeaders["X-Vesper-Device"] = device end
     local ok, response = pcall(reqFn, {
         Url = portal .. "/api/build",
         Method = "POST",
@@ -39,9 +53,13 @@ local function verify(key)
         Body = "{}"
     })
     if not ok or type(response) ~= "table" then return nil, "Connection failed. Please retry." end
+    if response.StatusCode == 400 then return nil, "Device ID unavailable in this executor." end
     if response.StatusCode == 401 then return false, hasKey and "Invalid, expired or revoked key." or "Enter your key or get a free one." end
     if response.StatusCode == 403 then return nil, "Device mismatch. Reset device in Discord." end
     if response.StatusCode == 429 then return nil, "Too many requests. Retry in one minute." end
+    if response.StatusCode == 503 and type(response.Body) == "string" and response.Body:find("maintenance", 1, true) then
+        return nil, "Vesper is under maintenance. Try again later."
+    end
     if response.StatusCode ~= 200 or type(response.Headers) ~= "table" then
         return nil, "Release unavailable. Please retry."
     end
@@ -77,7 +95,7 @@ local function prepare(key)
         end
         return nil, reason
     end
-    if key ~= saved then
+    if type(key) == "string" and key ~= "" and key ~= saved then
         if type(makefolder) == "function" and (type(isfolder) ~= "function" or not isfolder("Vesper")) then
             pcall(makefolder, "Vesper")
         end
@@ -183,7 +201,7 @@ local function unlock()
     if busy then return end
     busy = true
     local key = box.Text:match("^%s*(.-)%s*$")
-    if key == "" then key = initial or saved end
+    if key == "" then key = saved end
     status.Text = "Verifying…"
     submit.Text = "Please wait"
     local run, reason = prepare(key)
