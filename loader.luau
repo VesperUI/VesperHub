@@ -46,13 +46,29 @@ local function verify(key)
     local reqHeaders = { ["Content-Type"] = "application/json" }
     if hasKey then reqHeaders.Authorization = "Bearer " .. key end
     if device then reqHeaders["X-Veltara-Device"] = device end
-    local ok, response = pcall(reqFn, {
-        Url = portal .. "/api/build",
-        Method = "POST",
-        Headers = reqHeaders,
-        Body = "{}"
-    })
+    local ok, response
+    for attempt = 1, 2 do
+        ok, response = pcall(reqFn, {
+            Url = portal .. "/api/build",
+            Method = "POST",
+            Headers = reqHeaders,
+            Body = "{}"
+        })
+        if ok and type(response) == "table" and response.StatusCode ~= 0 then
+            break
+        end
+        if attempt == 1 and task and task.wait then task.wait(0.6) end
+    end
     if not ok or type(response) ~= "table" then return nil, "Connection failed. Please retry." end
+    if response.StatusCode == 0 then
+        local msg = type(response.StatusMessage) == "string" and response.StatusMessage:match("^%s*(.-)%s*$") or ""
+        local pingOk, pingBody = pcall(function() return game:HttpGet(portal .. "/api/status") end)
+        if not pingOk or type(pingBody) ~= "string" or pingBody == "" then
+            return nil, "Cannot reach server (HTTP 0). Use 1.1.1.1 / VPN and retry."
+        end
+        local detail = msg ~= "" and (": " .. msg:sub(1, 40)) or ""
+        return nil, "Executor HTTP failed (HTTP 0" .. detail .. "). Please retry."
+    end
     if response.StatusCode == 400 then return nil, "Device ID unavailable in this executor." end
     if response.StatusCode == 401 then return false, hasKey and "Invalid, expired or revoked key." or "Enter your key or get a free one." end
     if response.StatusCode == 403 then return nil, "Device mismatch. Reset device in Discord." end
