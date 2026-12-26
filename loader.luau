@@ -41,7 +41,7 @@ local function verify(key)
     end
     local device = getDeviceId()
     if hasKey and not device then
-        return nil, "Device ID unavailable in this executor."
+        return nil, "HWID unavailable in this executor."
     end
     local reqHeaders = { ["Content-Type"] = "application/json" }
     if hasKey then reqHeaders.Authorization = "Bearer " .. key end
@@ -69,9 +69,9 @@ local function verify(key)
         local detail = msg ~= "" and (": " .. msg:sub(1, 40)) or ""
         return nil, "Executor HTTP failed (HTTP 0" .. detail .. "). Please retry."
     end
-    if response.StatusCode == 400 then return nil, "Device ID unavailable in this executor." end
+    if response.StatusCode == 400 then return nil, "HWID unavailable in this executor." end
     if response.StatusCode == 401 then return false, hasKey and "Invalid, expired or revoked key." or "Enter your key or get a free one." end
-    if response.StatusCode == 403 then return nil, "Device mismatch. Reset device in Discord." end
+    if response.StatusCode == 403 then return nil, "HWID mismatch. Reset HWID in Discord." end
     if response.StatusCode == 429 then return nil, "Too many requests. Retry in one minute." end
     if response.StatusCode == 503 and type(response.Body) == "string" and response.Body:find("maintenance", 1, true) then
         return nil, "Veltara is under maintenance. Try again later."
@@ -213,7 +213,7 @@ discord.Activated:Connect(function()
     local invite = "https://discord.gg/spWjxs3cZ7"
     status.Text = pcall(setclipboard,invite) and "Discord invite copied." or invite
 end)
-label("One device per key. Reset through Discord.",269,12,muted)
+label("Locked to 1 HWID. Reset HWID in Discord.",269,12,muted)
 local busy = false
 local function dismiss()
     if env.VeltaraAccessPrompt == gui then env.VeltaraAccessPrompt = nil end
