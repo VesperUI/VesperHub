@@ -32,7 +32,7 @@ local function verify(key)
     if hasKey then
         if #key == 32 and key:match("^[%a%d]+$") then
             key = string.upper(key)
-        elseif #key ~= 37 or not key:match("^VSPR_[%a%d]+$") then
+        elseif #key ~= 37 or (not key:match("^VLTR_[%a%d]+$") and not key:match("^VSPR_[%a%d]+$")) then
             return false, "Paste your Veltara key exactly as shown."
         end
     end
